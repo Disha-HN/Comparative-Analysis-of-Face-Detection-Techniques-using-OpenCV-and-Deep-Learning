@@ -248,8 +248,4 @@ For issues or questions:
 - Performance Optimization: Examine preprocessing steps
 - Real-time Implementation: Base on YuNet or Haar Cascade
 
----
 
-**Made with ❤️ for Face Detection Enthusiasts**
-
-Last Updated: 2026
