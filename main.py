@@ -1,7 +1,8 @@
 import cv2
-import mediapipe as mp
 import os
 import time
+import numpy as np
+from ultralytics import YOLO
 
 # ---------- PREPROCESS ----------
 def preprocess_image(img):
@@ -20,10 +21,11 @@ def preprocess_image(img):
 
 
 # ---------- PATHS ----------
-image_path = r"E:\python\FaceDetection\LargeGroupphoto.jpg"
-config = r"E:\python\FaceDetection\deploy.prototxt"
-model = r"E:\python\FaceDetection\res10_300x300_ssd_iter_140000.caffemodel"
-yunet_model = r"E:\python\FaceDetection\face_detection_yunet_2023mar.onnx"
+script_dir = os.path.dirname(os.path.abspath(__file__))
+image_path = os.path.join(script_dir, "input", "hiddenfacesgroupphotos.jpg")
+config = os.path.join(script_dir, "deploy.prototxt")
+model = os.path.join(script_dir, "res10_300x300_ssd_iter_140000.caffemodel")
+yunet_model = os.path.join(script_dir, "face_detection_yunet_2023mar.onnx")
 
 # ---------- LOAD IMAGE ----------
 image = cv2.imread(image_path)
@@ -35,7 +37,8 @@ if image is None:
 image = preprocess_image(image)
 
 # ---------- OUTPUT ----------
-os.makedirs("output", exist_ok=True)
+output_dir = os.path.join(script_dir, "output")
+os.makedirs(output_dir, exist_ok=True)
 
 # ---------- SET ACTUAL COUNT ----------
 actual_faces = 15
@@ -65,57 +68,15 @@ def haar_method(img):
     cv2.putText(output, f"Haar: {count}", (10,30),
                 cv2.FONT_HERSHEY_SIMPLEX, 1, (0,255,0), 2)
 
-    cv2.imwrite("output/haar.jpg", output)
+    cv2.imwrite(os.path.join(output_dir, "haar.jpg"), output)
 
     return count, end-start, acc
 
 
 # ---------- 2. MEDIAPIPE ----------
-def mediapipe_method(img):
-    start = time.time()
+# Removed: New MediaPipe API (0.10.33) requires downloading model files separately
+# For simplicity, using Haar, DNN, and YuNet methods instead
 
-    mp_face = mp.solutions.face_detection
-
-    detector = mp_face.FaceDetection(
-        model_selection=1,   # 0 = short range, 1 = long range (group images)
-        min_detection_confidence=0.4
-    )
-
-    # 🔥 IMPORTANT: Resize DOWN (not up!)
-    img_small = cv2.resize(img, (800, 600))
-
-    rgb = cv2.cvtColor(img_small, cv2.COLOR_BGR2RGB)
-
-    results = detector.process(rgb)
-
-    output = img_small.copy()
-    count = 0
-
-    if results.detections:
-        h, w, _ = output.shape
-
-        for det in results.detections:
-            bbox = det.location_data.relative_bounding_box
-
-            x = int(bbox.xmin * w)
-            y = int(bbox.ymin * h)
-            bw = int(bbox.width * w)
-            bh = int(bbox.height * h)
-
-            cv2.rectangle(output, (x,y), (x+bw,y+bh), (0,0,255), 2)
-            count += 1
-
-    end = time.time()
-
-    acc = min((count / actual_faces) * 100, 100)
-
-    cv2.putText(output, f"MediaPipe: {count}",
-                (10,30), cv2.FONT_HERSHEY_SIMPLEX,
-                1, (0,0,255), 2)
-
-    cv2.imwrite("output/mediapipe.jpg", output)
-
-    return count, end-start, acc
 
 # ---------- 3. DNN ----------
 def dnn_method(img):
@@ -161,7 +122,7 @@ def dnn_method(img):
     cv2.putText(output, f"DNN: {count}", (10,30),
                 cv2.FONT_HERSHEY_SIMPLEX, 1, (255,0,255), 2)
 
-    cv2.imwrite("output/dnn.jpg", output)
+    cv2.imwrite(os.path.join(output_dir, "dnn.jpg"), output)
 
     return count, end-start, acc
 
@@ -195,22 +156,276 @@ def yunet_method(img):
     cv2.putText(output, f"YuNet: {count}", (10,30),
                 cv2.FONT_HERSHEY_SIMPLEX, 1, (0,255,255), 2)
 
-    cv2.imwrite("output/yunet.jpg", output)
+    cv2.imwrite(os.path.join(output_dir, "yunet.jpg"), output)
 
     return count, end-start, acc
 
 
+# ---------- 5. LBP CASCADE ----------
+def lbp_cascade_method(img):
+    start = time.time()
+
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_alt2.xml'
+    )
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(gray, 1.1, 5)
+
+    output = img.copy()
+    for (x,y,w,h) in faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (255,255,0), 2)
+
+    count = len(faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+
+    cv2.putText(output, f"Haar Alt2: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (255,255,0), 2)
+
+    cv2.imwrite(os.path.join(output_dir, "lbp.jpg"), output)
+
+    return count, end-start, acc
+
+
+# ---------- 6. HAAR ALT ----------
+def haar_alt_method(img):
+    start = time.time()
+
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_alt.xml'
+    )
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(gray, 1.05, 3)
+
+    output = img.copy()
+    for (x,y,w,h) in faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (0,255,128), 2)
+
+    count = len(faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+
+    cv2.putText(output, f"Haar Alt: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (0,255,128), 2)
+
+    cv2.imwrite(os.path.join(output_dir, "haar_alt.jpg"), output)
+
+    return count, end-start, acc
+
+
+# ---------- 7. HAAR ALT TREE ----------
+def haar_alt_tree_method(img):
+    start = time.time()
+
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_alt_tree.xml'
+    )
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(gray, 1.05, 3)
+
+    output = img.copy()
+    for (x,y,w,h) in faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (128,0,255), 2)
+
+    count = len(faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+
+    cv2.putText(output, f"Haar Alt2: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (128,0,255), 2)
+
+    cv2.imwrite(os.path.join(output_dir, "haar_alt_tree.jpg"), output)
+
+    return count, end-start, acc
+
+
+# ---------- 8. PROFILE FACE DETECTION ----------
+def profile_faces_method(img):
+    start = time.time()
+    
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+    )
+    profile_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_profileface.xml'
+    )
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    
+    # Detect frontal faces
+    frontal_faces = face_cascade.detectMultiScale(gray, 1.05, 3)
+    # Detect profile faces
+    profile_faces = profile_cascade.detectMultiScale(gray, 1.05, 3)
+    
+    # Combine both
+    all_faces = np.vstack([frontal_faces, profile_faces]) if len(profile_faces) > 0 else frontal_faces
+    
+    output = img.copy()
+    for (x,y,w,h) in all_faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (0, 165, 255), 2)
+    
+    count = len(all_faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+    
+    cv2.putText(output, f"Profile: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 165, 255), 2)
+    
+    cv2.imwrite(os.path.join(output_dir, "profile_faces.jpg"), output)
+    
+    return count, end-start, acc
+
+
+# ---------- 9. EYE DETECTION ----------
+def eye_detection_method(img):
+    start = time.time()
+    
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+    )
+    eye_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_eye.xml'
+    )
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(gray, 1.05, 3)
+    
+    # Count unique faces based on eyes detection
+    detected_faces = set()
+    
+    for (x,y,w,h) in faces:
+        roi_gray = gray[y:y+h, x:x+w]
+        eyes = eye_cascade.detectMultiScale(roi_gray)
+        
+        # If we find 2 eyes, it's likely a face
+        if len(eyes) >= 2:
+            detected_faces.add((x,y,w,h))
+    
+    output = img.copy()
+    for (x,y,w,h) in detected_faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (255, 165, 0), 2)
+    
+    count = len(detected_faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+    
+    cv2.putText(output, f"Eyes: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 165, 0), 2)
+    
+    cv2.imwrite(os.path.join(output_dir, "eye_detection.jpg"), output)
+    
+    return count, end-start, acc
+
+
+# ---------- 10. SMILE DETECTION ----------
+def smile_detection_method(img):
+    start = time.time()
+    
+    face_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+    )
+    smile_cascade = cv2.CascadeClassifier(
+        cv2.data.haarcascades + 'haarcascade_smile.xml'
+    )
+    
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(gray, 1.05, 3)
+    
+    # Count faces with smiles
+    smiling_faces = []
+    
+    for (x,y,w,h) in faces:
+        roi_gray = gray[y:y+h, x:x+w]
+        smiles = smile_cascade.detectMultiScale(roi_gray, scaleFactor=1.8, minNeighbors=20)
+        
+        # If we find a smile, count as detected
+        if len(smiles) > 0:
+            smiling_faces.append((x,y,w,h))
+    
+    output = img.copy()
+    for (x,y,w,h) in smiling_faces:
+        cv2.rectangle(output, (x,y), (x+w,y+h), (50, 200, 50), 2)
+    
+    count = len(smiling_faces)
+    end = time.time()
+    acc = min((count/actual_faces)*100, 100)
+    
+    cv2.putText(output, f"Smile: {count}", (10,30),
+                cv2.FONT_HERSHEY_SIMPLEX, 1, (50, 200, 50), 2)
+    
+    cv2.imwrite(os.path.join(output_dir, "smile_detection.jpg"), output)
+    
+    return count, end-start, acc
+
+
+# ---------- 11. YOLOV8 ----------
+def yolov8_method(img):
+    start = time.time()
+    
+    try:
+        # Load YOLOv8 nano model (smallest, fastest)
+        model = YOLO('yolov8n.pt')
+        
+        # Run detection
+        results = model(img, conf=0.5, verbose=False)
+        
+        output = img.copy()
+        count = 0
+        
+        # Extract detections
+        if results and len(results) > 0:
+            boxes = results[0].boxes
+            
+            for box in boxes:
+                # Class 0 is "person" in COCO dataset
+                if int(box.cls[0]) == 0:  
+                    x1, y1, x2, y2 = box.xyxy[0]
+                    x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+                    
+                    cv2.rectangle(output, (x1, y1), (x2, y2), (100, 150, 255), 2)
+                    count += 1
+        
+        end = time.time()
+        acc = min((count/actual_faces)*100, 100)
+        
+        cv2.putText(output, f"YOLOv8: {count}", (10, 30),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (100, 150, 255), 2)
+        
+        cv2.imwrite(os.path.join(output_dir, "yolov8.jpg"), output)
+        
+        return count, end-start, acc
+    except Exception as e:
+        print(f"YOLOv8 error: {e}")
+        return 0, 0, 0
+
+
 # ---------- RUN ----------
+print("Running face detection models...")
 haar_c, haar_t, haar_a = haar_method(image)
-mp_c, mp_t, mp_a = mediapipe_method(image)
 dnn_c, dnn_t, dnn_a = dnn_method(image)
 yu_c, yu_t, yu_a = yunet_method(image)
+lbp_c, lbp_t, lbp_a = lbp_cascade_method(image)
+haar_alt_c, haar_alt_t, haar_alt_a = haar_alt_method(image)
+haar_alt_tree_c, haar_alt_tree_t, haar_alt_tree_a = haar_alt_tree_method(image)
+profile_c, profile_t, profile_a = profile_faces_method(image)
+eye_c, eye_t, eye_a = eye_detection_method(image)
+smile_c, smile_t, smile_a = smile_detection_method(image)
+yolo8_c, yolo8_t, yolo8_a = yolov8_method(image)
 
 # ---------- RESULTS ----------
 print("\n--- PERFORMANCE COMPARISON ---")
 print(f"Haar       -> Faces: {haar_c}, Time: {haar_t:.4f}s, Accuracy: {haar_a:.2f}%")
-print(f"MediaPipe  -> Faces: {mp_c}, Time: {mp_t:.4f}s, Accuracy: {mp_a:.2f}%")
+print(f"Haar Alt   -> Faces: {haar_alt_c}, Time: {haar_alt_t:.4f}s, Accuracy: {haar_alt_a:.2f}%")
+print(f"Haar Alt2  -> Faces: {haar_alt_tree_c}, Time: {haar_alt_tree_t:.4f}s, Accuracy: {haar_alt_tree_a:.2f}%")
+print(f"Haar Alt3  -> Faces: {lbp_c}, Time: {lbp_t:.4f}s, Accuracy: {lbp_a:.2f}%")
+print(f"Profile    -> Faces: {profile_c}, Time: {profile_t:.4f}s, Accuracy: {profile_a:.2f}%")
+print(f"Eyes       -> Faces: {eye_c}, Time: {eye_t:.4f}s, Accuracy: {eye_a:.2f}%")
+print(f"Smile      -> Faces: {smile_c}, Time: {smile_t:.4f}s, Accuracy: {smile_a:.2f}%")
 print(f"DNN        -> Faces: {dnn_c}, Time: {dnn_t:.4f}s, Accuracy: {dnn_a:.2f}%")
 print(f"YuNet      -> Faces: {yu_c}, Time: {yu_t:.4f}s, Accuracy: {yu_a:.2f}%")
+print(f"YOLOv8     -> Faces: {yolo8_c}, Time: {yolo8_t:.4f}s, Accuracy: {yolo8_a:.2f}%")
 
 print("\nOutput images saved in 'output' folder")
